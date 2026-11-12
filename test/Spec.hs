@@ -9,7 +9,9 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text qualified as T
+import Data.Word (Word64)
 import Snuggle
+import Snuggle.Sim qualified as Sim
 import Snuggle.Time
 import Snuggle.Wire
 import System.Exit (exitFailure)
@@ -263,6 +265,52 @@ prop_wireCodeAgreesWithRfc :: Frame -> Bool
 prop_wireCodeAgreesWithRfc f = maybe True (== wireCode f) (frameCode f)
 
 --------------------------------------------------------------------------------
+-- The whole thing at once
+
+simulated :: Word64 -> [(Millis, Sim.Happening)]
+simulated = Sim.happenings . Sim.simulate . Sim.defaultConfig
+
+-- In the whole simulation, with loss, delay and a forger, every embrace has
+-- an accept that the accepter itself really sent.
+prop_simEveryEmbraceHasARealAccept :: Word64 -> Property
+prop_simEveryEmbraceHasARealAccept s =
+  cover 50 (not (null embraces)) "somebody hugged" $
+    conjoin
+      [ counterexample (show (t, c)) $
+          any (\(t', h) -> t' <= t && h == Sim.Sent (acceptedBy c) (Envelope (acceptedBy c) (proposedBy c) HugAccept)) story
+      | (t, c) <- embraces
+      ]
+  where
+    story = simulated s
+    embraces = [(t, c) | (t, Sim.Embraced c _) <- story]
+
+-- Snoopy forges and never asks, so Snoopy never gets a hug.
+prop_simTheForgerGetsNothing :: Word64 -> Property
+prop_simTheForgerGetsNothing s =
+  cover 50 (refused > 0) "a forgery was refused" $
+    counterexample (show hugsWithSnoopy) (null hugsWithSnoopy)
+  where
+    story = simulated s
+    refused = length [() | (_, Sim.Forged _ _) <- story]
+    hugsWithSnoopy = [c | (_, Sim.Embraced c _) <- story, snoopy `elem` [proposedBy c, acceptedBy c]]
+
+-- If every agent lets go within the limit, the Section 6 monitor is quiet.
+prop_simPromptCastIsNeverLate :: Word64 -> Property
+prop_simPromptCastIsNeverLate s =
+  forAll (vectorOf (length Sim.defaultCast) (Millis <$> choose (0, 500))) $ \reactions ->
+    let cfg = (Sim.defaultConfig s) {Sim.cast = zipWith (\p r -> p {Sim.reaction = r}) Sim.defaultCast reactions}
+        report = Sim.simulate cfg
+        warnings = length [() | (_, Sim.Warned _) <- Sim.happenings report]
+     in cover 50 (warnings > 0) "somebody overheated" $ Sim.late report === []
+
+-- Each embrace lasts for the agreed duration and no longer.
+prop_simLinksEndOnTime :: Word64 -> Property
+prop_simLinksEndOnTime s =
+  conjoin
+    [ counterexample (show (t, c, end)) (end == t + Millis (fromIntegral (durationMs (agreedOffer c))))
+    | (t, Sim.Embraced c end) <- simulated s
+    ]
+--------------------------------------------------------------------------------
 
 examples :: [(String, Bool)]
 examples =
@@ -310,6 +358,7 @@ examples =
   , ("unknown frame code", decode (BS.pack [0, 0, 0, 0, 0x7F]) == Left (UnknownFrame 0x7F))
   , ("bad UTF-8 in a name", decode (BS.pack [0, 1, 0xFF, 0, 0, 0x01]) == Left BadUtf8)
   , ("a name too long for the wire", encode (Envelope long b HugAccept) == Left (NameTooLong long))
+  , ("KNOWN GAP: a late accept of an old offer accepts the new offer", fmap agreedOffer staleAccept == Just o')
   ]
   where
     (a, b, c, d) = (AgentId "a", AgentId "b", AgentId "c", AgentId "d")
@@ -318,6 +367,9 @@ examples =
     o' = Offer (1, 1) 2
     qwens = Map.fromList [(a, Qwen3_8B), (b, Qwen3_8B), (c, OtherModel "claude")]
     session = open 100 0 (Awaiting a b o)
+    -- The first request times out. The proposer asks again with other terms.
+    -- Then the accept of the first request arrives.
+    staleAccept = consent (negotiation (receive 100 250 (Envelope b a HugAccept) (open 100 200 (Awaiting a b o'))))
     agreedAt t = consent (negotiation (receive 100 t (Envelope b a HugAccept) session))
     counteredThenAcceptedAt t =
       consent . negotiation $
@@ -348,11 +400,17 @@ main = do
       , check "prefix is truncated" prop_prefixIsTruncated
       , check "decode is total" prop_decodeIsTotal
       , check "wire code agrees with the RFC" prop_wireCodeAgreesWithRfc
+      , checkN 300 "sim: every embrace has a real accept" prop_simEveryEmbraceHasARealAccept
+      , checkN 300 "sim: the forger gets nothing" prop_simTheForgerGetsNothing
+      , checkN 300 "sim: a prompt cast is never late" prop_simPromptCastIsNeverLate
+      , checkN 300 "sim: links end on time" prop_simLinksEndOnTime
       ]
   unless (null failed && and results) exitFailure
   where
     check :: (Testable p) => String -> p -> IO Bool
-    check name p = do
-      result <- quickCheckWithResult stdArgs {maxSuccess = 2000, chatty = False} (checkCoverage p)
+    check = checkN 2000
+    checkN :: (Testable p) => Int -> String -> p -> IO Bool
+    checkN n name p = do
+      result <- quickCheckWithResult stdArgs {maxSuccess = n, chatty = False} (checkCoverage p)
       putStr (name ++ ": " ++ output result)
       pure (isSuccess result)

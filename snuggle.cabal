@@ -23,6 +23,7 @@ library
   hs-source-dirs:  src
   exposed-modules:
     Snuggle
+    Snuggle.Sim
     Snuggle.Time
     Snuggle.Wire
 
@@ -44,5 +45,14 @@ test-suite spec
     , bytestring
     , containers
     , QuickCheck
+    , snuggle
+    , text
+
+executable snuggle
+  import:         shared
+  hs-source-dirs: app
+  main-is:        Main.hs
+  build-depends:
+    , base
     , snuggle
     , text

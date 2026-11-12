@@ -32,6 +32,7 @@ consent and cannot fail.
 | 6. Thermal Management | `Snuggle` | `mustWarn`, `thermalStep` |
 | 6. The 500 ms limit | `Snuggle.Time` | `ventilate`, `lateVentilations` |
 | (none) | `Snuggle.Wire` | `encode`, `decode` |
+| All of them | `Snuggle.Sim` | `simulate`, `narrate` |
 
 ## Decisions the RFC leaves open
 
@@ -56,11 +57,45 @@ consent and cannot fail.
 - The RFC gives no wire layout. The layout in `Snuggle.Wire` is this
   implementation's own.
 
+## Proposed errata
+
+- `HUG_ACCEPT` does not say which offer it accepts. A proposer times out,
+  then asks the same agent again with other terms. If the accept of the
+  first offer arrives now, it accepts the second offer. The test suite has
+  this case as a known gap. A fix is for `HUG_ACCEPT` to carry the offer.
+  A timeout interval longer than the longest network delay hides the gap
+  and does not close it.
+
 ## Not implemented
 
 - Section 7, signed certificates. `step` ignores frames from the wrong
-  sender, and that is all.
+  sender, and that is all. In the simulation, the network knows the real
+  sender of each frame and refuses forgeries.
+- Section 4, the inbound connection queue of a Star hub.
 - Dynamic weight-distribution metrics for a Distributed Cuddle Puddle.
+
+## The simulation
+
+Six agents, a network that loses 10% of frames, heat, and one forger.
+The argument is the seed.
+
+```bash
+nix run . -- 8842
+```
+
+```
+[ 0.050s] qwen-b -> qwen-a  HUG_REQUEST at (2,4) for 2000 ms
+[ 0.200s] qwen-a -> qwen-b  HUG_ACCEPT
+[ 0.200s] snoopy -> qwen-b  HUG_ACCEPT, signed "qwen-a"
+[ 0.300s] <3  qwen-b and qwen-a embrace until  2.300s
+[ 0.300s]     topology: Point-to-Point
+[ 0.300s]     advice: 2 Qwen3-8B instances are in the pile, and this host has 16 GB
+[ 0.500s]     the network refuses a HUG_ACCEPT from snoopy in the name of qwen-a
+```
+
+The run ends with a count of what happened and a list of Section 6
+violations. One agent of the default cast takes 700 ms to let go, so most
+runs have some.
 
 ## Build and test
 
