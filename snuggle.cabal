@@ -1,0 +1,48 @@
+cabal-version:      3.0
+name:               snuggle
+version:            0.1.0.0
+synopsis:           Reference implementation of RFC 8842, the Snuggle Protocol
+description:
+  A pure model of hug negotiation, embrace topologies, thermal egress and
+  a wire format, as specified by RFC 8842. Silence is not consent, and the
+  types say so.
+
+license:            MIT
+license-file:       LICENSE
+category:           Network
+build-type:         Simple
+extra-doc-files:    README.md
+
+common shared
+  default-language:   GHC2021
+  default-extensions: LambdaCase
+  ghc-options:        -Wall
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules:
+    Snuggle
+    Snuggle.Time
+    Snuggle.Wire
+
+  build-depends:
+    , base          >=4.18 && <5
+    , bytestring
+    , containers
+    , text
+    , transformers
+
+test-suite spec
+  import:             shared
+  type:               exitcode-stdio-1.0
+  hs-source-dirs:     test
+  main-is:            Spec.hs
+  default-extensions: OverloadedStrings
+  build-depends:
+    , base
+    , bytestring
+    , containers
+    , QuickCheck
+    , snuggle
+    , text
