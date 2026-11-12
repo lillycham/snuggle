@@ -47,11 +47,12 @@ consent and cannot fail.
   and not a refusal.
 - Ventilation in exactly 500 ms is in time.
 
-## Proposed errata
+## Errata
 
 - Section 3 gives no frame code to `HUG_REQUEST`, and Section 6 gives none
-  to `EGRESS_WARNING`. `Snuggle.Wire` uses 0x00 and 0x04. These are
-  provisional.
+  to `EGRESS_WARNING`. The codes are 0x00 and 0x04. The author of the RFC
+  accepted this erratum on 2026-11-12. The text of the RFC does not have
+  the codes yet.
 - The RFC gives no wire layout. The layout in `Snuggle.Wire` is this
   implementation's own.
 

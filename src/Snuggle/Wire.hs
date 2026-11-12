@@ -14,7 +14,8 @@
 -- > u32  duration in milliseconds
 --
 -- The RFC gives no code to HUG_REQUEST or EGRESS_WARNING. This module uses
--- 0x00 and 0x04, which are provisional until the RFC has an erratum.
+-- 0x00 and 0x04. The author of the RFC accepted these codes as an erratum
+-- on 2026-11-12; the text of the RFC does not have them yet.
 module Snuggle.Wire
   ( encode
   , decode

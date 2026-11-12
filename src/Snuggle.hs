@@ -94,7 +94,7 @@ data Frame
   deriving (Eq, Show)
 
 -- | The RFC gives codes to three frames only. HUG_REQUEST and EGRESS_WARNING
--- have none. "Snuggle.Wire" has provisional codes for those two.
+-- have none. "Snuggle.Wire" has the codes of the erratum for those two.
 frameCode :: Frame -> Maybe Word8
 frameCode = \case
   HugAccept -> Just 0x01
