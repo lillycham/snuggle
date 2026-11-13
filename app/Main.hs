@@ -2,7 +2,10 @@ module Main (main) where
 
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
+import Data.Word (Word64)
+import Paths_snuggle (getDataFileName)
 import Snuggle (AgentId (..), Millis (..), classify)
+import Snuggle.Replay (replayData)
 import Snuggle.Sim
 import Snuggle.Time (Late (..))
 import System.Environment (getArgs)
@@ -10,12 +13,23 @@ import System.Exit (die)
 import Text.Read (readMaybe)
 
 main :: IO ()
-main = do
-  args <- getArgs
-  seedArg <- case args of
-    [] -> pure 8842
-    [s] | Just n <- readMaybe s -> pure n
-    _ -> die "usage: snuggle [SEED]"
+main =
+  getArgs >>= \case
+    [] -> story 8842
+    [s] | Just n <- readMaybe s -> story n
+    ["--html"] -> page 8842
+    ["--html", s] | Just n <- readMaybe s -> page n
+    _ -> die "usage: snuggle [--html] [SEED]"
+
+-- | Print a page that replays the run. The page needs no network.
+page :: Word64 -> IO ()
+page seedArg = do
+  template <- TIO.readFile =<< getDataFileName "viz/replay.html"
+  let cfg = defaultConfig seedArg
+  TIO.putStr (T.replace (T.pack "__SNUGGLE_DATA__") (replayData cfg (simulate cfg)) template)
+
+story :: Word64 -> IO ()
+story seedArg = do
   let report = simulate (defaultConfig seedArg)
       count p = length (filter (p . snd) (happenings report))
   mapM_ (TIO.putStrLn . narrate) (happenings report)

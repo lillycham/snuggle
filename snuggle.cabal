@@ -12,6 +12,7 @@ license-file:       LICENSE
 category:           Network
 build-type:         Simple
 extra-doc-files:    README.md
+data-files:         viz/replay.html
 
 common shared
   default-language:   GHC2021
@@ -23,6 +24,7 @@ library
   hs-source-dirs:  src
   exposed-modules:
     Snuggle
+    Snuggle.Replay
     Snuggle.Sim
     Snuggle.Time
     Snuggle.Wire
@@ -49,9 +51,11 @@ test-suite spec
     , text
 
 executable snuggle
-  import:         shared
-  hs-source-dirs: app
-  main-is:        Main.hs
+  import:          shared
+  hs-source-dirs:  app
+  main-is:         Main.hs
+  other-modules:   Paths_snuggle
+  autogen-modules: Paths_snuggle
   build-depends:
     , base
     , snuggle

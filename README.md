@@ -34,6 +34,7 @@ consent and cannot fail.
 | 6. The 500 ms limit | `Snuggle.Time` | `ventilate`, `lateVentilations` |
 | (none) | `Snuggle.Wire` | `encode`, `decode` |
 | All of them | `Snuggle.Sim` | `simulate`, `narrate` |
+| (none) | `Snuggle.Replay` | `replayData`, for `viz/replay.html` |
 
 ## Decisions the RFC leaves open
 
@@ -93,6 +94,12 @@ nix run . -- 8842
 The run ends with a count of what happened and a list of Section 6
 violations. One agent of the default cast takes 700 ms to let go, so most
 runs have some.
+
+The same run as a page that replays it. The page needs no network.
+
+```bash
+nix run . -- --html 8842 > replay-8842.html
+```
 
 ## Build and test
 
