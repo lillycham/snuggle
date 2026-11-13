@@ -10,7 +10,8 @@ correct implementation must do, and its tests check that.
 ## The idea
 
 `Consent` is an abstract type. Only `step` makes one, and only when a
-`HUG_ACCEPT` arrives from the agent who did not propose the offer.
+`HUG_ACCEPT` that names the offer arrives from the agent who did not
+propose it.
 
 ```haskell
 embrace :: Millis -> Consent -> Pile -> Pile   -- the only way in
@@ -56,15 +57,11 @@ consent and cannot fail.
   the codes yet.
 - The RFC gives no wire layout. The layout in `Snuggle.Wire` is this
   implementation's own.
-
-## Proposed errata
-
-- `HUG_ACCEPT` does not say which offer it accepts. A proposer times out,
-  then asks the same agent again with other terms. If the accept of the
-  first offer arrives now, it accepts the second offer. The test suite has
-  this case as a known gap. A fix is for `HUG_ACCEPT` to carry the offer.
-  A timeout interval longer than the longest network delay hides the gap
-  and does not close it.
+- `HUG_ACCEPT` did not say which offer it accepts. A proposer times out,
+  then asks the same agent again with other terms. A late accept of the
+  first offer then accepted the second offer. `HUG_ACCEPT` now carries the
+  offer, and an accept of other terms is ignored. The author of the RFC
+  accepted this erratum on 2026-11-12.
 
 ## Not implemented
 
@@ -85,8 +82,8 @@ nix run . -- 8842
 
 ```
 [ 0.050s] qwen-b -> qwen-a  HUG_REQUEST at (2,4) for 2000 ms
-[ 0.200s] qwen-a -> qwen-b  HUG_ACCEPT
-[ 0.200s] snoopy -> qwen-b  HUG_ACCEPT, signed "qwen-a"
+[ 0.200s] qwen-a -> qwen-b  HUG_ACCEPT at (2,4) for 2000 ms
+[ 0.200s] snoopy -> qwen-b  HUG_ACCEPT at (2,4) for 2000 ms, signed "qwen-a"
 [ 0.300s] <3  qwen-b and qwen-a embrace until  2.300s
 [ 0.300s]     topology: Point-to-Point
 [ 0.300s]     advice: 2 Qwen3-8B instances are in the pile, and this host has 16 GB

@@ -8,7 +8,7 @@
 -- > u16  length of receiver name
 -- > ...  receiver name, UTF-8
 -- > u8   frame code
--- > HUG_REQUEST and HUG_COUNTEROFFER only:
+-- > HUG_REQUEST, HUG_ACCEPT and HUG_COUNTEROFFER only:
 -- > i32  x
 -- > i32  y
 -- > u32  duration in milliseconds
@@ -41,7 +41,7 @@ import Snuggle
 wireCode :: Frame -> Word8
 wireCode = \case
   HugRequest _ -> 0x00
-  HugAccept -> 0x01
+  HugAccept _ -> 0x01
   HugDecline -> 0x02
   HugCounteroffer _ -> 0x03
   EgressWarning -> 0x04
@@ -71,6 +71,7 @@ encode (Envelope sender receiver f) = do
         bytes = TE.encodeUtf8 text
     payload = case f of
       HugRequest o -> offer o
+      HugAccept o -> offer o
       HugCounteroffer o -> offer o
       _ -> mempty
     offer (Offer (x, y) d) = B.int32BE x <> B.int32BE y <> B.word32BE d
@@ -89,7 +90,7 @@ decode = runStateT (Envelope <$> name <*> name <*> anyFrame)
     anyFrame =
       word8 >>= \case
         0x00 -> HugRequest <$> offer
-        0x01 -> pure HugAccept
+        0x01 -> HugAccept <$> offer
         0x02 -> pure HugDecline
         0x03 -> HugCounteroffer <$> offer
         0x04 -> pure EgressWarning

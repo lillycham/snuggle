@@ -27,12 +27,17 @@ instance Arbitrary AgentId where
   arbitrary = elements [reisen, tewi, snoopy]
 
 instance Arbitrary Offer where
-  arbitrary = Offer <$> ((,) <$> choose (0, 3) <*> choose (0, 3)) <*> choose (1, 50)
+  -- Few offers, so that a random accept often names the offer on the table.
+  arbitrary = elements [Offer (0, 0) 1, Offer (1, 1) 2, Offer (2, 0) 3]
+
+-- | Offers with many durations, for the tests about time.
+timedOffer :: Gen Offer
+timedOffer = Offer (0, 0) <$> choose (1, 50)
 
 instance Arbitrary Frame where
   arbitrary =
     frequency
-      [ (3, pure HugAccept)
+      [ (3, HugAccept <$> arbitrary)
       , (1, pure HugDecline)
       , (3, HugCounteroffer <$> arbitrary)
       , (1, HugRequest <$> arbitrary)
@@ -57,7 +62,7 @@ instance Arbitrary Start where
 
 isAcceptDelivery :: Event -> Bool
 isAcceptDelivery = \case
-  Deliver (Envelope _ _ HugAccept) -> True
+  Deliver (Envelope _ _ (HugAccept _)) -> True
   _ -> False
 
 isDropped :: Event -> Bool
@@ -85,8 +90,8 @@ prop_consentHasAWitness (Start n) events =
   case consent (run n events) of
     Nothing -> property True
     Just c ->
-      cover 10 True "reached consent" $
-        Deliver (Envelope (acceptedBy c) (proposedBy c) HugAccept) `elem` events
+      cover 3 True "reached consent" $
+        Deliver (Envelope (acceptedBy c) (proposedBy c) (HugAccept (agreedOffer c))) `elem` events
           && agreedOffer c `elem` offersOnTheTable
   where
     offersOnTheTable =
@@ -104,8 +109,19 @@ prop_cannotAcceptOwnCounteroffer o o' =
     run
       (Awaiting reisen tewi o)
       [ Deliver (Envelope tewi reisen (HugCounteroffer o'))
-      , Deliver (Envelope tewi reisen HugAccept)
+      , Deliver (Envelope tewi reisen (HugAccept o'))
       ]
+
+-- An accept is consent to its own terms only. Whatever else arrives, the
+-- agreed offer is one that the accepter named.
+prop_acceptOfOtherTermsIsNotConsent :: Start -> Offer -> Property
+prop_acceptOfOtherTermsIsNotConsent (Start n) other =
+  case n of
+    Awaiting p d o ->
+      cover 30 (other /= o) "the terms differ" $
+        fmap agreedOffer (consent (step n (Deliver (Envelope d p (HugAccept other)))))
+          === (if other == o then Just o else Nothing)
+    _ -> property True
 
 prop_noSelfHug :: AgentId -> Offer -> Bool
 prop_noSelfHug a o = isNothing (request a a o)
@@ -126,7 +142,7 @@ prop_lateFramesAreNotConsent (Start n) =
 agree :: AgentId -> AgentId -> Offer -> Maybe Consent
 agree a b o = do
   n <- request a b o
-  consent (step n (Deliver (Envelope b a HugAccept)))
+  consent (step n (Deliver (Envelope b a (HugAccept o))))
 
 anOffer :: Offer
 anOffer = Offer (0, 0) 1
@@ -174,10 +190,10 @@ prop_noLinkOutlivesItsConsent =
        in cover 30 (not (null (links pile))) "some links are live" $
             counterexample (show pile) (all covered (links pile))
   where
-    hug = agree <$> sixAgents <*> sixAgents <*> arbitrary
+    hug = agree <$> sixAgents <*> sixAgents <*> timedOffer
 
-prop_expiredMeansGone :: Offer -> Bool
-prop_expiredMeansGone o =
+prop_expiredMeansGone :: Property
+prop_expiredMeansGone = forAll timedOffer $ \o ->
   case agree reisen tewi o of
     Nothing -> False
     Just c ->
@@ -237,7 +253,7 @@ instance Arbitrary OnTheWire where
     where
       name = AgentId . T.pack <$> arbitrary
       offer = Offer <$> arbitrary <*> arbitrary
-      anyFrame = oneof [HugRequest <$> offer, pure HugAccept, pure HugDecline, HugCounteroffer <$> offer, pure EgressWarning]
+      anyFrame = oneof [HugRequest <$> offer, HugAccept <$> offer, pure HugDecline, HugCounteroffer <$> offer, pure EgressWarning]
 
 prop_wireRoundTrip :: OnTheWire -> [Word] -> Property
 prop_wireRoundTrip (OnTheWire e) junk =
@@ -277,7 +293,7 @@ prop_simEveryEmbraceHasARealAccept s =
   cover 50 (not (null embraces)) "somebody hugged" $
     conjoin
       [ counterexample (show (t, c)) $
-          any (\(t', h) -> t' <= t && h == Sim.Sent (acceptedBy c) (Envelope (acceptedBy c) (proposedBy c) HugAccept)) story
+          any (\(t', h) -> t' <= t && h == Sim.Sent (acceptedBy c) (Envelope (acceptedBy c) (proposedBy c) (HugAccept (agreedOffer c)))) story
       | (t, c) <- embraces
       ]
   where
@@ -329,14 +345,14 @@ examples =
   , ("two qwens on 16 GB", advise (Host 16) qwens (pileOf [(a, b)]) == [TooManyQwen 2])
   , ("two qwens on 64 GB", null (advise (Host 64) qwens (pileOf [(a, b)])))
   , ("a qwen outside the pile does not count", null (advise (Host 16) qwens (pileOf [(a, c), (c, d)])))
-  , ("frame codes", map frameCode [HugAccept, HugDecline, HugCounteroffer o] == map Just [1, 2, 3])
+  , ("frame codes", map frameCode [HugAccept o, HugDecline, HugCounteroffer o] == map Just [1, 2, 3])
   , ("frames with no code", all (isNothing . frameCode) [HugRequest o, EgressWarning])
   , ("decline", run (Awaiting a b o) [Deliver (Envelope b a HugDecline)] == RespectfulDistance Declined)
   , ( "counteroffer, then the first proposer accepts"
-    , fmap agreedOffer (consent (run (Awaiting a b o) [Deliver (Envelope b a (HugCounteroffer o')), Deliver (Envelope a b HugAccept)]))
+    , fmap agreedOffer (consent (run (Awaiting a b o) [Deliver (Envelope b a (HugCounteroffer o')), Deliver (Envelope a b (HugAccept o'))]))
         == Just o'
     )
-  , ("snoopy cannot accept for tewi", isNothing (consent (run (Awaiting reisen tewi o) [Deliver (Envelope snoopy reisen HugAccept)])))
+  , ("snoopy cannot accept for tewi", isNothing (consent (run (Awaiting reisen tewi o) [Deliver (Envelope snoopy reisen (HugAccept o))])))
   , ("accept in time", agreedAt 99 /= Nothing)
   , ("accept at the deadline is late", isNothing (agreedAt 100))
   , ("a counteroffer restarts the clock", fmap agreedOffer (counteredThenAcceptedAt 150) == Just o')
@@ -349,7 +365,8 @@ examples =
     )
   , ("exactly 500 ms is in time", null (lateVentilations (ventilate (Map.fromList [(b, 500)]) 0 a (pileOf [(a, b)]))))
   , ( "wire bytes of an accept"
-    , encode (Envelope a b HugAccept) == Right (BS.pack [0, 1, 0x61, 0, 1, 0x62, 0x01])
+    , encode (Envelope a b (HugAccept (Offer (1, -1) 500)))
+        == Right (BS.pack [0, 1, 0x61, 0, 1, 0x62, 0x01, 0, 0, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0x01, 0xF4])
     )
   , ( "wire bytes of a request"
     , encode (Envelope a b (HugRequest (Offer (1, -1) 500)))
@@ -357,8 +374,9 @@ examples =
     )
   , ("unknown frame code", decode (BS.pack [0, 0, 0, 0, 0x7F]) == Left (UnknownFrame 0x7F))
   , ("bad UTF-8 in a name", decode (BS.pack [0, 1, 0xFF, 0, 0, 0x01]) == Left BadUtf8)
-  , ("a name too long for the wire", encode (Envelope long b HugAccept) == Left (NameTooLong long))
-  , ("KNOWN GAP: a late accept of an old offer accepts the new offer", fmap agreedOffer staleAccept == Just o')
+  , ("a name too long for the wire", encode (Envelope long b (HugAccept o)) == Left (NameTooLong long))
+  , ("a late accept of an old offer is not an accept of the new offer", isNothing staleAccept)
+  , ("an accept of the wrong terms changes nothing", run (Awaiting a b o) [Deliver (Envelope b a (HugAccept o'))] == Awaiting a b o)
   ]
   where
     (a, b, c, d) = (AgentId "a", AgentId "b", AgentId "c", AgentId "d")
@@ -369,11 +387,11 @@ examples =
     session = open 100 0 (Awaiting a b o)
     -- The first request times out. The proposer asks again with other terms.
     -- Then the accept of the first request arrives.
-    staleAccept = consent (negotiation (receive 100 250 (Envelope b a HugAccept) (open 100 200 (Awaiting a b o'))))
-    agreedAt t = consent (negotiation (receive 100 t (Envelope b a HugAccept) session))
+    staleAccept = consent (negotiation (receive 100 250 (Envelope b a (HugAccept o)) (open 100 200 (Awaiting a b o'))))
+    agreedAt t = consent (negotiation (receive 100 t (Envelope b a (HugAccept o)) session))
     counteredThenAcceptedAt t =
       consent . negotiation $
-        receive 100 t (Envelope a b HugAccept) (receive 100 90 (Envelope b a (HugCounteroffer o')) session)
+        receive 100 t (Envelope a b (HugAccept o')) (receive 100 90 (Envelope b a (HugCounteroffer o')) session)
 
 main :: IO ()
 main = do
@@ -388,6 +406,7 @@ main = do
       , check "timeout is final" prop_timeoutIsFinal
       , check "cannot accept own counteroffer" prop_cannotAcceptOwnCounteroffer
       , check "no self hug" prop_noSelfHug
+      , check "accept of other terms is not consent" prop_acceptOfOtherTermsIsNotConsent
       , check "late frames are not consent" prop_lateFramesAreNotConsent
       , check "egress always works" prop_egressAlwaysWorks
       , check "egress leaves others alone" prop_egressLeavesOthersAlone

@@ -277,7 +277,7 @@ settleAll = do
 -- What the agents do
 
 reply :: Config -> AgentId -> AgentId -> Offer -> Sim ()
-reply cfg decider proposer _offer = do
+reply cfg decider proposer offer = do
   w <- get
   r <- roll 100
   counter <- randomOffer
@@ -289,7 +289,7 @@ reply cfg decider proposer _offer = do
         | tooWarm cfg decider w = Just HugDecline
         | r < quiet = Nothing
         | r < haggle = Just (HugCounteroffer counter)
-        | r < yes = Just HugAccept
+        | r < yes = Just (HugAccept offer)
         | otherwise = Just HugDecline
   case answer of
     Nothing -> say (Silent decider proposer)
@@ -312,14 +312,14 @@ initiate cfg = forM_ (cast cfg) $ \p -> do
           send cfg a (Envelope a b (HugRequest offer))
     _ -> pure ()
 
--- | Snoopy-in-the-Middle: accept an open offer in the name of its decider.
+-- | Snoopy-in-the-Middle: accept an open offer in the name of its decider. Snoopy can read the offer, so the forged accept names it.
 forge :: Config -> Sim ()
 forge cfg = forM_ [name p | p <- cast cfg, forges p] $ \snoopy -> do
   w <- get
   r <- roll 100
-  target <- pick [(p, d) | Session (Awaiting p d _) _ <- Map.elems (sessions w), snoopy /= p, snoopy /= d]
+  target <- pick [(p, d, o) | Session (Awaiting p d o) _ <- Map.elems (sessions w), snoopy /= p, snoopy /= d]
   case target of
-    Just (p, d) | r < 10 -> send cfg snoopy (Envelope d p HugAccept)
+    Just (p, d, o) | r < 10 -> send cfg snoopy (Envelope d p (HugAccept o))
     _ -> pure ()
 
 --------------------------------------------------------------------------------
@@ -464,7 +464,7 @@ stamp (Millis ms) = T.justifyRight 2 ' ' (T.pack (show (ms `div` 1000))) <> "." 
 frameName :: Frame -> Text
 frameName = \case
   HugRequest _ -> "HUG_REQUEST"
-  HugAccept -> "HUG_ACCEPT"
+  HugAccept _ -> "HUG_ACCEPT"
   HugDecline -> "HUG_DECLINE"
   HugCounteroffer _ -> "HUG_COUNTEROFFER"
   EgressWarning -> "EGRESS_WARNING"
@@ -473,6 +473,7 @@ frameText :: Frame -> Text
 frameText f = case f of
   HugRequest o -> frameName f <> " " <> offerText o
   HugCounteroffer o -> frameName f <> " " <> offerText o
+  HugAccept o -> frameName f <> " " <> offerText o
   _ -> frameName f
   where
     offerText (Offer (x, y) d) =

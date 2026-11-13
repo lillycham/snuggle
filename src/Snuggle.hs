@@ -4,7 +4,7 @@
 --
 -- The one design idea: 'Consent' is an abstract type. Its constructor is not
 -- exported, and the only function that makes one is 'step', on delivery of a
--- HUG_ACCEPT from the agent who did not propose the offer. 'embrace' needs a
+-- HUG_ACCEPT that names the offer, from the agent who did not propose it. 'embrace' needs a
 -- 'Consent' to add a link to a 'Pile'. So "silence is not consent" (Section 3)
 -- is not a check that somebody can forget: there is no value to pass.
 --
@@ -87,7 +87,8 @@ data Offer = Offer
 
 data Frame
   = HugRequest Offer
-  | HugAccept
+  | -- | With the offer that it accepts (an erratum to Section 3).
+    HugAccept Offer
   | HugDecline
   | HugCounteroffer Offer
   | EgressWarning
@@ -97,7 +98,7 @@ data Frame
 -- have none. "Snuggle.Wire" has the codes of the erratum for those two.
 frameCode :: Frame -> Maybe Word8
 frameCode = \case
-  HugAccept -> Just 0x01
+  HugAccept _ -> Just 0x01
   HugDecline -> Just 0x02
   HugCounteroffer _ -> Just 0x03
   HugRequest _ -> Nothing
@@ -157,7 +158,11 @@ step n@(Awaiting proposer decider offer) = \case
     -- defence against Snoopy-in-the-Middle that a pure function can give.
     | sender /= decider || receiver /= proposer -> n
     | otherwise -> case f of
-        HugAccept -> Agreed (Consent proposer decider offer)
+        -- An accept names its terms. An accept of other terms, such as a
+        -- late accept of an offer that timed out, is ignored.
+        HugAccept accepted
+          | accepted == offer -> Agreed (Consent proposer decider offer)
+          | otherwise -> n
         HugDecline -> RespectfulDistance Declined
         -- A counteroffer swaps the roles: its sender now waits, and the
         -- first proposer must accept. A late accept of the old offer comes
